@@ -4,6 +4,11 @@ Image versions are independent of the ROCm, ComfyUI and ComfyUI Manager
 versions. Only changes that affect the published image or the repository
 commands are listed.
 
+## Unreleased
+
+- `make run` starts the published release without a local build. Use
+  `make run-local` to try a locally built release candidate without pulling.
+
 ## 3.1.0
 
 - Rebase on `llama-rocm:3.1.0` and `transformers-rocm:3.1.0`: ROCm 10.2.0,

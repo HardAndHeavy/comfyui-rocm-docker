@@ -25,6 +25,8 @@ PUBLISH_IMAGE ?= hardandheavy/comfyui-rocm
 tag ?= $(RELEASE_VERSION)
 
 LOCAL_IMAGE = $(IMAGE):$(tag)
+# Quick start uses the versioned release; run-local and tests use the build.
+RUN_IMAGE ?= $(PUBLISH_IMAGE):$(tag)
 BUILD_DATE ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 GIT_REVISION ?= $(shell git rev-parse HEAD)
 # One image is built and then aliased, so a second name never costs a rebuild.
@@ -93,8 +95,7 @@ CONTAINER ?= comfyui
 # ComfyUI has no authentication. Publishing on 127.0.0.1 keeps it reachable only
 # from this machine, which is also what makes the Manager's `personal_cloud`
 # network mode (seeded by the entrypoint) an accurate statement rather than a
-# claim. Override with BIND=0.0.0.0 to expose it to the network — and then set
-# `network_mode = public` in data/user/__manager/config.ini.
+# claim. If exposing it with BIND=0.0.0.0, also pass COMFYUI_NETWORK_MODE=public.
 BIND ?= 127.0.0.1
 
 # --group-add is not needed: the entrypoint reads the gid of /dev/kfd and
@@ -157,13 +158,13 @@ lock:
 		$(UV_LOCK_EXCLUDE)
 
 # --- running -------------------------------------------------------------
-# No model download here: `make run` must start ComfyUI immediately on a fresh
-# checkout, and a 5 GB download would look like a hang. `make test` fetches it.
-run:
-	$(DOCKER) run -d --name $(CONTAINER) \
+# Both launch targets start the UI without downloading a model.
+run run-local:
+	$(DOCKER) run $(if $(filter run-local,$@),--pull=never,--pull=missing) \
+		-d --name $(CONTAINER) \
 		$(DOCKER_RUN_FLAGS) $(DOCKER_GPU_FLAGS) \
-		-p $(BIND):$(PORT):8188 \
-		$(LOCAL_IMAGE)
+		-p $(BIND):$(PORT):8188 $(if $(COMFYUI_NETWORK_MODE),-e COMFYUI_NETWORK_MODE="$(COMFYUI_NETWORK_MODE)") \
+		$(if $(filter run-local,$@),$(LOCAL_IMAGE),$(RUN_IMAGE))
 	@echo "ComfyUI: http://127.0.0.1:$(PORT)  (logs: make logs)"
 
 logs:
@@ -177,14 +178,14 @@ stop:
 # Models, outputs and custom-node checkouts are untouched: only the overlay
 # virtualenv is removed, and the entrypoint rebuilds it on the next start.
 reset-overlay:
-	$(DOCKER) run --rm -v $(DATA):/data --entrypoint bash $(LOCAL_IMAGE) -c \
+	$(DOCKER) run --rm -v "$(DATA):/data" --entrypoint bash $(RUN_IMAGE) -c \
 		'rm -rf /data/.venv && echo "overlay removed; it will be recreated on next start"'
 
 # Run curl in the image so a Docker-owned data directory also works, and verify
 # the download against a pinned hash before it becomes visible to ComfyUI.
 download-model:
-	$(DOCKER) run --rm \
-		-v $(DATA):/data \
+	$(DOCKER) run --pull=never --rm \
+		-v "$(DATA):/data" \
 		--entrypoint bash $(LOCAL_IMAGE) -c '\
 		set -e; \
 		dest=/data/models/checkpoints/$(MODEL_FILE); \
@@ -201,12 +202,12 @@ download-model:
 # Checks the image itself: imports, the pinned stack, the Manager, and that the
 # overlay plumbing works. Needs no GPU and no model.
 smoke-test:
-	$(DOCKER) run $(DOCKER_RUN_FLAGS) $(LOCAL_IMAGE) /app/test/smoke.py --no-gpu
+	$(DOCKER) run --pull=never $(DOCKER_RUN_FLAGS) $(LOCAL_IMAGE) /app/test/smoke.py --no-gpu
 
 # End-to-end: renders an image through the pinned model and checks the output.
 # This is the test that catches a broken ROCm stack or a broken overlay.
 test: download-model
-	$(DOCKER) run $(DOCKER_RUN_FLAGS) $(DOCKER_GPU_FLAGS) $(LOCAL_IMAGE) \
+	$(DOCKER) run --pull=never $(DOCKER_RUN_FLAGS) $(DOCKER_GPU_FLAGS) $(LOCAL_IMAGE) \
 		/app/test/generate.py --model '/data/models/checkpoints/$(MODEL_FILE)'
 
 publish:
@@ -220,4 +221,4 @@ publish:
 	$(call push_with_retries,$(PUBLISH_IMAGE):latest)
 
 .PHONY: build check versions base-constraints pin-base pin-base-check lock \
-	run logs stop reset-overlay download-model smoke-test test publish
+	run run-local logs stop reset-overlay download-model smoke-test test publish

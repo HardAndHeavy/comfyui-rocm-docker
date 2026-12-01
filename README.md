@@ -17,27 +17,58 @@ environment all live together in one persistent data volume.
 
 ## Quick start
 
+On a Linux host with Docker and a supported AMD GPU, run the prebuilt image
+from Docker Hub. No clone or build is needed:
+
+```bash
+docker run -d --rm --name comfyui \
+  --ipc=host \
+  --device=/dev/kfd --device=/dev/dri \
+  -v "$PWD/data:/data" \
+  -e PUID="$(id -u)" -e PGID="$(id -g)" \
+  -p 127.0.0.1:8188:8188 \
+  hardandheavy/comfyui-rocm:latest
+```
+
+Open <http://localhost:8188> once ComfyUI is ready (`docker logs -f comfyui`).
+State lives in `./data` and survives `docker stop comfyui`. No model is downloaded
+at startup: add a checkpoint to `./data/models/checkpoints` to generate images.
+
+### With Make
+
+If you have the repository, `make run` pulls the published release matching the
+checkout if it is not already cached. It never builds locally:
+
 ```bash
 git clone https://github.com/HardAndHeavy/comfyui-rocm-docker
 cd comfyui-rocm-docker
 make run
 ```
 
-ComfyUI appears at <http://localhost:8188> after the first start. The first run
-creates `./data` and the overlay environment in it; a model is only downloaded
-by `make test`, never by `make run`.
+### Docker Compose
 
-To use a published image without building:
+To add ComfyUI to an existing stack, put this service in `compose.yaml`. Use a
+versioned tag instead of `latest` if you want to pin the release.
 
-```bash
-docker run -d --name comfyui \
-  --ipc=host \
-  --device=/dev/kfd --device=/dev/dri \
-  -v "$PWD/data:/data" \
-  -e PUID="$(id -u)" -e PGID="$(id -g)" \
-  -p 8188:8188 \
-  hardandheavy/comfyui-rocm:latest
+```yaml
+services:
+  comfyui:
+    image: hardandheavy/comfyui-rocm:latest
+    ipc: host
+    devices:
+      - /dev/kfd:/dev/kfd
+      - /dev/dri:/dev/dri
+    ports:
+      - "127.0.0.1:8188:8188"
+    volumes:
+      - ./data:/data
+    environment:
+      PUID: "${PUID:-10001}"
+      PGID: "${PGID:-10001}"
 ```
+
+Start it with `PUID="$(id -u)" PGID="$(id -g)" docker compose up -d comfyui`.
+The bind mount is relative to the Compose file.
 
 ## How state is organised
 
@@ -83,7 +114,8 @@ in seconds.
 ## Commands
 
 ```bash
-make run                # start on port 8188 (PORT=... to change)
+make run                # start the published release (PORT=... to change 8188)
+make run-local          # start the locally built image, without pulling
 make logs               # follow the container log
 make stop               # stop and remove the container
 make build              # build the image for this repository
@@ -93,6 +125,13 @@ make test               # renders an image through the pinned model
 make reset-overlay      # drop everything the Manager installed
 make publish            # push tag and :latest (release only)
 ```
+
+For a release candidate, run `make build`, then `make smoke-test` and `make test`.
+Use `make run-local` to check the UI before `make publish`. If a container from
+`make run` is still running, stop it first with `make stop`. To keep candidate
+data separate, use `DATA="$PWD/../comfyui-data-dev"` for the tests and `make run-local`.
+If you set a custom `tag=...`, use the same tag for build, tests, local run, and
+publish.
 
 `make test` downloads `stabilityai/sd-turbo` (about 5 GB) into
 `./data/models/checkpoints`, verifies it against a pinned SHA-256, renders a

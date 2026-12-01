@@ -17,27 +17,59 @@ overlay-окружение Python хранятся вместе на одном 
 
 ## Быстрый старт
 
+На Linux с Docker и поддерживаемой AMD GPU запустите готовый образ из Docker Hub.
+Клонировать репозиторий и собирать образ не нужно:
+
+```bash
+docker run -d --rm --name comfyui \
+  --ipc=host \
+  --device=/dev/kfd --device=/dev/dri \
+  -v "$PWD/data:/data" \
+  -e PUID="$(id -u)" -e PGID="$(id -g)" \
+  -p 127.0.0.1:8188:8188 \
+  hardandheavy/comfyui-rocm:latest
+```
+
+Когда ComfyUI запустится, откройте <http://localhost:8188> (лог: `docker logs -f comfyui`).
+Данные в `./data` сохраняются после `docker stop comfyui`. При запуске модель не
+скачивается: для генерации положите чекпойнт в `./data/models/checkpoints`.
+
+### Через Make
+
+Если у вас есть репозиторий, `make run` возьмёт опубликованную версию,
+соответствующую текущему checkout, и скачает её, если образа ещё нет локально.
+Сборка не запускается:
+
 ```bash
 git clone https://github.com/HardAndHeavy/comfyui-rocm-docker
 cd comfyui-rocm-docker
 make run
 ```
 
-После первого запуска ComfyUI доступен по адресу <http://localhost:8188>.
-Первый запуск создаёт `./data` и overlay-окружение в нём; модель скачивается
-только командой `make test`, но не при `make run`.
+### Docker Compose
 
-Готовый образ без сборки:
+Чтобы добавить ComfyUI в свой стек, вставьте этот сервис в `compose.yaml`.
+Используйте тег версии вместо `latest`, если хотите закрепить релиз.
 
-```bash
-docker run -d --name comfyui \
-  --ipc=host \
-  --device=/dev/kfd --device=/dev/dri \
-  -v "$PWD/data:/data" \
-  -e PUID="$(id -u)" -e PGID="$(id -g)" \
-  -p 8188:8188 \
-  hardandheavy/comfyui-rocm:latest
+```yaml
+services:
+  comfyui:
+    image: hardandheavy/comfyui-rocm:latest
+    ipc: host
+    devices:
+      - /dev/kfd:/dev/kfd
+      - /dev/dri:/dev/dri
+    ports:
+      - "127.0.0.1:8188:8188"
+    volumes:
+      - ./data:/data
+    environment:
+      PUID: "${PUID:-10001}"
+      PGID: "${PGID:-10001}"
 ```
+
+Запуск: `PUID="$(id -u)" PGID="$(id -g)" docker compose up -d comfyui`.
+Путь `./data` указан относительно Compose-файла.
 
 ## Как устроено состояние
 
@@ -83,7 +115,8 @@ docker run -d --name comfyui \
 ## Команды
 
 ```bash
-make run                # запуск на порту 8188 (PORT=... чтобы изменить)
+make run                # запуск опубликованного релиза (порт 8188, сменить: PORT=...)
+make run-local          # запуск локально собранного образа без скачивания
 make logs               # смотреть лог контейнера
 make stop               # остановить и удалить контейнер
 make build              # собрать образ из этого репозитория
@@ -93,6 +126,14 @@ make test               # рендер изображения на закреп�
 make reset-overlay      # удалить всё, что установил Manager
 make publish            # отправить тег и :latest (только для релиза)
 ```
+
+Для проверки перед публикацией выполните `make build`, затем `make smoke-test`
+и `make test`. Чтобы проверить интерфейс перед `make publish`, запустите
+`make run-local`. Если уже работает контейнер от `make run`, сначала остановите
+его через `make stop`. Чтобы не трогать рабочие данные, укажите
+`DATA="$PWD/../comfyui-data-dev"` и для тестов, и для `make run-local`. Если задаёте свой
+`tag=...`, используйте один и тот же тег при сборке, тестах, локальном запуске
+и публикации.
 
 `make test` скачивает `stabilityai/sd-turbo` (около 5 ГБ) в
 `./data/models/checkpoints`, сверяет SHA-256 с закреплённым в `versions.json` и
