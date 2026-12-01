@@ -178,34 +178,36 @@ runs; ComfyUI's file list is refreshed by the reload button in the UI.
 Models are found on [civitai.com](https://civitai.com/) or
 [huggingface.co](https://huggingface.co/).
 
-## Version 3.0.2 software stack
+## Version 3.1.0 software stack
 
 See the [changelog](CHANGELOG.md) for release highlights. The image version is
 independent of the ROCm, ComfyUI and Manager versions.
+The base provides ROCm 10.2.0, PyTorch 2.15.0, Transformers 5.24.1 and
+llama-cpp-python 0.3.38 (llama.cpp v1.1.0).
 
 <!-- versions:begin -->
 | Component | Version |
 | --- | --- |
-| Base image | hardandheavy/llama-rocm:3.0.2@sha256:f5a7d22b7e360e19c7ab43cd91c7c51bc5df15ace4f4897d0d3ed5dce2c4790e |
-| ComfyUI | 0.44.2 (e6515b16e) |
-| ComfyUI Manager | 4.2.2 |
+| Base image | `hardandheavy/llama-rocm:3.1.0@sha256:e0fc5215c66f3cfd916c3226da4ac4728004a0a9b5b1f23f59a92106da8172d0` |
+| ComfyUI | 0.47.0 (4ff9e8438) |
+| ComfyUI Manager | 4.5 |
 | Python | 3.14 |
 | Persistent state | `/data`: models, custom_nodes, input, output, user, `.venv`, `home` |
 <!-- versions:end -->
 
-`versions.json` is the single source of truth for these pins. The Dockerfile
-build arguments and OCI labels, `requirements.in` and the table above are
-generated from it by `tools/versions.py`, so they cannot drift apart. Edit
-`versions.json`, run `make versions`, then `make base-constraints` if the base
-image changed. `make check` fails if anything is out of date.
+`versions.json` is the source of truth for the release pins. `make versions`
+updates the Dockerfile, Makefile defaults, `requirements.in` and the stack
+tables in both READMEs. After a base-image update, run `make base-constraints`
+before regenerating the lock. Use `make lock UPGRADE=1` to refresh all Python
+dependencies allowed by the pins, then run `make check`.
 
 ## Requirements
 
-- Linux x86_64 with an AMD GPU supported by ROCm 10.1.
+- Linux x86_64 with an AMD GPU supported by ROCm 10.2.
 - A compatible AMDGPU kernel driver exposing `/dev/kfd` and `/dev/dri`.
 - Docker Engine 24 or newer with BuildKit.
 - `make` and `git` for the repository commands.
-- [`uv`](https://docs.astral.sh/uv/) 0.13.7 only when regenerating the lock; the
+- [`uv`](https://docs.astral.sh/uv/) 0.13.10 only when regenerating the lock; the
   version is pinned in the `Makefile` and verified by `make lock`.
 
 The ROCm user-space stack ships inside the image, so installing it on the host
@@ -233,7 +235,7 @@ Inside this image:
   Python packages come from hash-pinned locks, and ComfyUI is fetched by commit
   rather than by tag, so a moved tag cannot change a build.
 - **The base is pinned by digest.** `make pin-base` asks the registry what
-  `llama-rocm:3.0.2` currently points at and records it, and refuses to write a
+  `llama-rocm:3.1.0` currently points at and records it, and refuses to write a
   pin when the versioned tag and `latest` disagree.
 - **The lock resolves against the base.** `make lock` uses
   `docker/base-constraints.txt` and excludes every package the base ships, so

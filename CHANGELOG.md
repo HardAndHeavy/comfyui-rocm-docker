@@ -4,6 +4,18 @@ Image versions are independent of the ROCm, ComfyUI and ComfyUI Manager
 versions. Only changes that affect the published image or the repository
 commands are listed.
 
+## 3.1.0
+
+- Rebase on `llama-rocm:3.1.0` and `transformers-rocm:3.1.0`: ROCm 10.2.0,
+  PyTorch 2.15.0, Transformers 5.24.1 and llama-cpp-python 0.3.38 (llama.cpp v1.1.0).
+- Pin ComfyUI v0.47.0 by commit and install its matching Manager 4.5, frontend
+  1.59.15, workflow templates 0.11.123 and embedded docs 0.5.18.
+- Refresh the base constraints and Python lock, inherit Pydantic from the base,
+  and use the 2026-11-30 Ubuntu snapshot, uv 0.13.10 and Dockerfile frontend 1.29.0.
+- Generate the default release tag and test-model settings from `versions.json`.
+  `make smoke-test` no longer requires GPU devices, and `make test` renders
+  with the pinned checkpoint using the test shipped in the built image.
+
 ## 3.0.2
 
 Rebuilt on `llama-rocm:3.0.2`. No change to the pinned ComfyUI stack: the same

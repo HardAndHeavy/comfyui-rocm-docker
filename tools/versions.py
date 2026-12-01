@@ -3,8 +3,8 @@
 
 `versions.json` is the authoritative list of pinned versions. Everything else is
 generated from it: the APT package pins and the ARG/LABEL blocks in the
-Dockerfile, requirements.in, and the README stack table. The
-stack therefore cannot drift between the places it is written down.
+Dockerfile, the Makefile release defaults, requirements.in, and the README
+stack tables. The stack cannot drift between these generated sections.
 
 Usage:
     python3 tools/versions.py check        # verify every generated block is current
@@ -37,6 +37,8 @@ LABELS_BEGIN = "# BEGIN GENERATED: tools/versions.py labels\n"
 LABELS_END = "# END GENERATED\n"
 README_BEGIN = "<!-- versions:begin -->\n"
 README_END = "<!-- versions:end -->\n"
+MAKE_BEGIN = "# BEGIN GENERATED: tools/versions.py make\n"
+MAKE_END = "# END GENERATED\n"
 
 BASE_CONSTRAINTS = ROOT / "docker" / "base-constraints.txt"
 
@@ -183,17 +185,29 @@ def requirements_in(data: dict) -> str:
     )
 
 
-def readme_table(data: dict) -> str:
+def make_block(data: dict) -> str:
+    image = data["image"]
+    lines = [
+        f"RELEASE_VERSION := {image['version']}",
+        f"PYTHON_VERSION := {image['python_version']}",
+        f"UV_VERSION ?= {image['uv_version']}",
+        *(f"{name.upper()} ?= {value}" for name, value in data["test"].items()),
+    ]
+    return "\n".join(lines) + "\n"
+
+
+def readme_table(data: dict, *, russian: bool = False) -> str:
     comfyui = data["sources"]["comfyui"]
+    state = "`/data`: models, custom_nodes, input, output, user, `.venv`, `home`"
     rows = [
-        ("Base image", base_reference(data)),
+        ("Базовый образ" if russian else "Base image", f"`{base_reference(data)}`"),
         ("ComfyUI", f"{comfyui['version']} ({comfyui['revision'][:9]})"),
         ("ComfyUI Manager", data["requirements"]["comfyui_manager"].lstrip("=")),
         ("Python", data["image"]["python_version"]),
-        ("Persistent state", "`/data`: models, custom_nodes, input, output, user, `.venv`, `home`"),
+        ("Постоянные данные" if russian else "Persistent state", state),
     ]
-    body = "".join(f"| {name} | {version} |\n" for name, version in rows)
-    return "| Component | Version |\n| --- | --- |\n" + body.rstrip("\n") + "\n"
+    header = "| Компонент | Версия |" if russian else "| Component | Version |"
+    return header + "\n| --- | --- |\n" + "".join(f"| {name} | {version} |\n" for name, version in rows)
 
 
 def replace_between(text: str, begin: str, end: str, body: str) -> str:
@@ -213,13 +227,18 @@ def render(data: dict) -> dict[str, str]:
     dockerfile = replace_between(dockerfile, APT_BEGIN, APT_END, apt_block(data))
     dockerfile = replace_between(dockerfile, ARGS_BEGIN, ARGS_END, args_block(data))
     dockerfile = replace_between(dockerfile, LABELS_BEGIN, LABELS_END, labels_block(data))
-    readme = (ROOT / "README.md").read_text(encoding="utf-8")
-    readme = replace_between(readme, README_BEGIN, README_END, readme_table(data))
-    return {
+    makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
+    files = {
         "Dockerfile": dockerfile,
-        "README.md": readme,
+        "Makefile": replace_between(makefile, MAKE_BEGIN, MAKE_END, make_block(data)),
         "requirements.in": requirements_in(data),
     }
+    for name in ("README.md", "docs/README_ru.md"):
+        readme = (ROOT / name).read_text(encoding="utf-8")
+        files[name] = replace_between(
+            readme, README_BEGIN, README_END, readme_table(data, russian=name.startswith("docs/")),
+        )
+    return files
 
 
 def sync() -> int:

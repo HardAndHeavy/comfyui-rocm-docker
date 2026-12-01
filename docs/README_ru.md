@@ -178,27 +178,36 @@ docker run -d --name comfyui --ipc=host --network host \
 Модели есть на [civitai.com](https://civitai.com/) и
 [huggingface.co](https://huggingface.co/).
 
-## Состав версии 3.0.2
+## Состав версии 3.1.0
 
 Изменения по релизам — в [CHANGELOG](../CHANGELOG.md). Версия образа не связана
 с версиями ROCm, ComfyUI и Manager.
+В базовый образ входят ROCm 10.2.0, PyTorch 2.15.0, Transformers 5.24.1
+и llama-cpp-python 0.3.38 (llama.cpp v1.1.0).
 
 <!-- versions:begin -->
+| Компонент | Версия |
+| --- | --- |
+| Базовый образ | `hardandheavy/llama-rocm:3.1.0@sha256:e0fc5215c66f3cfd916c3226da4ac4728004a0a9b5b1f23f59a92106da8172d0` |
+| ComfyUI | 0.47.0 (4ff9e8438) |
+| ComfyUI Manager | 4.5 |
+| Python | 3.14 |
+| Постоянные данные | `/data`: models, custom_nodes, input, output, user, `.venv`, `home` |
 <!-- versions:end -->
 
-`versions.json` — единственный источник этих версий. Аргументы сборки и OCI-метки
-Dockerfile, `requirements.in` и таблица выше генерируются из него скриптом
-`tools/versions.py`, поэтому разойтись они не могут. Измените `versions.json`,
-выполните `make versions`, и `make base-constraints`, если менялся базовый
-образ. `make check` падает, если что-то устарело.
+`versions.json` — источник версий релиза. Команда `make versions` обновляет
+Dockerfile, настройки Makefile, `requirements.in` и таблицы в обоих README.
+Если менялся базовый образ, перед пересборкой lock-файла выполните
+`make base-constraints`. Команда `make lock UPGRADE=1` обновляет Python-зависимости
+в пределах заданных ограничений. После неё запустите `make check`.
 
 ## Требования
 
-- Linux x86_64 с GPU AMD, поддерживаемой ROCm 10.1.
+- Linux x86_64 с GPU AMD, поддерживаемой ROCm 10.2.
 - Совместимый драйвер AMDGPU, дающий `/dev/kfd` и `/dev/dri`.
 - Docker Engine 24 или новее с BuildKit.
 - `make` и `git` для команд репозитория.
-- [`uv`](https://docs.astral.sh/uv/) 0.13.7 — только для пересборки lock-файла;
+- [`uv`](https://docs.astral.sh/uv/) 0.13.10 — только для пересборки lock-файла;
   версия закреплена в `Makefile` и проверяется в `make lock`.
 
 Пользовательский стек ROCm находится внутри образа, поэтому устанавливать его
@@ -226,7 +235,7 @@ LLM внутри ComfyUI, не требовали ничего дополнит�
   приходят из lock-файлов с хешами, ComfyUI забирается по коммиту, а не по тегу,
   поэтому переехавший тег не меняет сборку.
 - **Базовый образ закреплён по digest.** `make pin-base` спрашивает registry,
-  куда сейчас указывает `llama-rocm:3.0.2`, и записывает ответ, а при
+  куда сейчас указывает `llama-rocm:3.1.0`, и записывает ответ, а при
   расхождении версионного тега и `latest` отказывается писать пин.
 - **Lock разрешается относительно базы.** `make lock` использует
   `docker/base-constraints.txt` и исключает все пакеты базового образа, поэтому

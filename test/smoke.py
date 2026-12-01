@@ -121,7 +121,16 @@ def manager_requirements() -> str:
     req = COMFYUI_HOME / "manager_requirements.txt"
     if not req.is_file():
         raise AssertionError("manager_requirements.txt is missing from the checkout")
-    return req.read_text().strip()
+    import importlib.metadata as md
+
+    pin = req.read_text().strip()
+    name, separator, version = pin.partition("==")
+    if not separator or name.replace("_", "-") != "comfyui-manager":
+        raise AssertionError(f"unexpected Manager pin: {pin!r}")
+    installed = md.version("comfyui-manager")
+    if installed != version:
+        raise AssertionError(f"the checkout requires Manager {version}, found {installed}")
+    return pin
 
 
 def constraints_match() -> str:

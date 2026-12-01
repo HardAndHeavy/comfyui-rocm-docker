@@ -1,4 +1,13 @@
 DOCKER ?= docker
+# BEGIN GENERATED: tools/versions.py make
+RELEASE_VERSION := 3.1.0
+PYTHON_VERSION := 3.14
+UV_VERSION ?= 0.13.10
+MODEL_REPOSITORY ?= stabilityai/sd-turbo
+MODEL_REVISION ?= b261bac6fd2cf515557d5d0707481eafa0485ec2
+MODEL_FILE ?= sd_turbo.safetensors
+MODEL_SHA256 ?= 3f067a1b943cf162f2b8f8588f6cf5824bd5b4c7d1d88d87164b9ca123616549
+# END GENERATED
 
 # Optional HSA override for GPUs whose arch is not built into the image. The
 # detection is by PCI name and is off unless HSA_OVERRIDE=1, because the
@@ -9,23 +18,23 @@ include hsa_override.mk
 GPU_ENV = -e HSA_OVERRIDE_GFX_VERSION=$(HSA_OVERRIDE_GFX_VERSION)
 endif
 # Comma-separated tags to apply to the locally built image. `make build tags=a,b`
-# publishes several aliases without rebuilding.
-tags ?= 3.0.2
+# adds several local aliases without rebuilding.
+tags ?= $(tag)
 IMAGE ?= comfyui-rocm
 PUBLISH_IMAGE ?= hardandheavy/comfyui-rocm
-tag ?= 3.0.2
+tag ?= $(RELEASE_VERSION)
 
 LOCAL_IMAGE = $(IMAGE):$(tag)
 BUILD_DATE ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 GIT_REVISION ?= $(shell git rev-parse HEAD)
 # One image is built and then aliased, so a second name never costs a rebuild.
-_ = $(foreach t,$(tags),$(eval TAG_ARGS += -t $(IMAGE):$(t)))
+comma := ,
+TAG_ARGS = $(foreach t,$(sort $(tag) $(subst $(comma), ,$(tags))),-t $(IMAGE):$(t))
 
 # Lock generation must be reproducible too, so the generator is pinned and
 # verified instead of silently using whatever uv is on PATH.
 UV ?= uv
-UV_VERSION ?= 0.13.7
-UV_LOCK_FLAGS = --python-version 3.14 \
+UV_LOCK_FLAGS = $(if $(filter 1,$(UPGRADE)),--upgrade) --python-version $(PYTHON_VERSION) \
 	--python-platform x86_64-unknown-linux-gnu \
 	--prerelease disallow \
 	--generate-hashes \
@@ -33,7 +42,7 @@ UV_LOCK_FLAGS = --python-version 3.14 \
 	--emit-index-url \
 	--custom-compile-command 'make lock'
 # The ROCm constraints name wheels that only exist on AMD's index (`torch` is
-# 2.13.0+rocm10.1.0), while AMD's index also mirrors some PyPI packages at
+# 2.15.0+rocm10.2.0), while AMD's index also mirrors some PyPI packages at
 # older versions — markupsafe there is older than the one the base ships. With
 # `first-index` the mirror wins and resolution dies on a package that is not
 # even emitted; `unsafe-best-match` lets both indexes be searched. It is safe
@@ -74,10 +83,6 @@ define push_with_retries
 endef
 
 PORT ?= 8188
-MODEL_REPOSITORY ?= stabilityai/sd-turbo
-MODEL_REVISION ?= b261bac6fd2cf515557d5d0707481eafa0485ec2
-MODEL_FILE ?= sd_turbo.safetensors
-MODEL_SHA256 ?= 3f067a1b943cf162f2b8f8588f6cf5824bd5b4c7d1d88d87164b9ca123616549
 MODEL_URL = https://huggingface.co/$(MODEL_REPOSITORY)/resolve/$(MODEL_REVISION)/$(MODEL_FILE)
 
 DATA ?= $(CURDIR)/data
@@ -97,11 +102,8 @@ BIND ?= 127.0.0.1
 # of the default bridge network, which ComfyUI's dataloaders need.
 DOCKER_RUN_FLAGS = --rm \
 	-e PUID=$(PUID) -e PGID=$(PGID) \
-	--ipc=host \
-	--device=/dev/kfd \
-	--device=/dev/dri \
-	$(GPU_ENV) \
-	-v $(DATA):/data
+	-v "$(DATA):/data"
+DOCKER_GPU_FLAGS = --ipc=host --device=/dev/kfd --device=/dev/dri $(GPU_ENV)
 
 build:
 	$(DOCKER) build \
@@ -111,9 +113,10 @@ build:
 		$(TAG_ARGS) \
 		-f Dockerfile .
 
-# Stays offline: nothing here reaches the network, so it is safe to run in a
-# pre-commit hook. The constraint files are checked against the pinned digest,
-# not against whatever the tag points at now — that is `make pin-base-check`.
+# Static checks only: no image is built and no container is run. BuildKit may
+# resolve the Dockerfile frontend and base metadata. To check the registry tag
+# and the installed base packages, use `make pin-base-check` and
+# `python3 tools/base_constraints.py --check` respectively.
 check:
 	$(DOCKER) build --check -f Dockerfile .
 	python3 -B tools/versions.py check
@@ -122,8 +125,8 @@ check:
 	sh -n docker/pip
 	bash -n docker/entrypoint.sh
 
-# Propagate versions.json into the Dockerfile blocks, requirements.in and the
-# README table.
+# Propagate versions.json into the Dockerfile, Makefile, requirements.in and
+# both README tables.
 versions:
 	python3 -B tools/versions.py sync
 
@@ -137,8 +140,8 @@ base-constraints:
 pin-base:
 	python3 -B tools/pin_base.py
 
-# `make check` stays offline; this target asks the registry whether the recorded
-# pin still matches the tag. Run it before a release.
+# Ask the registry whether the recorded pin still matches the tag. Run before
+# a release.
 pin-base-check:
 	python3 -B tools/pin_base.py --check
 
@@ -158,7 +161,7 @@ lock:
 # checkout, and a 5 GB download would look like a hang. `make test` fetches it.
 run:
 	$(DOCKER) run -d --name $(CONTAINER) \
-		$(DOCKER_RUN_FLAGS) \
+		$(DOCKER_RUN_FLAGS) $(DOCKER_GPU_FLAGS) \
 		-p $(BIND):$(PORT):8188 \
 		$(LOCAL_IMAGE)
 	@echo "ComfyUI: http://127.0.0.1:$(PORT)  (logs: make logs)"
@@ -203,12 +206,12 @@ smoke-test:
 # End-to-end: renders an image through the pinned model and checks the output.
 # This is the test that catches a broken ROCm stack or a broken overlay.
 test: download-model
-	$(DOCKER) run $(DOCKER_RUN_FLAGS) -v $(CURDIR):/app $(LOCAL_IMAGE) \
-		python /app/test/generate.py
+	$(DOCKER) run $(DOCKER_RUN_FLAGS) $(DOCKER_GPU_FLAGS) $(LOCAL_IMAGE) \
+		/app/test/generate.py --model '/data/models/checkpoints/$(MODEL_FILE)'
 
 publish:
 	@if [ "$(tag)" = "latest" ]; then \
-		echo "Refusing to publish without an explicit release tag (for example, tag=3.0.2)."; \
+		echo "Refusing to publish without an explicit release tag (for example, tag=$(RELEASE_VERSION))."; \
 		exit 1; \
 	fi
 	$(DOCKER) image tag $(LOCAL_IMAGE) $(PUBLISH_IMAGE):$(tag)

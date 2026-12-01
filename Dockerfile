@@ -1,4 +1,4 @@
-# syntax=docker/dockerfile:1.7
+# syntax=docker/dockerfile:1.29.0@sha256:572cebbc2b15e6f84c077742952674889cb63cd5e9b80abdffcbe587b6f19183
 #
 # ComfyUI on ROCm, on top of the published llama-rocm image.
 #
@@ -48,15 +48,15 @@
 # tools/base_constraints.py; the build asserts they match the installed base.
 
 # BEGIN GENERATED: tools/versions.py args
-ARG BASE_IMAGE=hardandheavy/llama-rocm:3.0.2@sha256:f5a7d22b7e360e19c7ab43cd91c7c51bc5df15ace4f4897d0d3ed5dce2c4790e
+ARG BASE_IMAGE=hardandheavy/llama-rocm:3.1.0@sha256:e0fc5215c66f3cfd916c3226da4ac4728004a0a9b5b1f23f59a92106da8172d0
 FROM ${BASE_IMAGE}
 
 # Re-declared inside the stage: an ARG before FROM is not visible after it.
-ARG IMAGE_VERSION=3.0.2
+ARG IMAGE_VERSION=3.1.0
 ARG IMAGE_REVISION=unknown
 ARG IMAGE_CREATED=1970-01-01T00:00:00Z
-ARG COMFYUI_VERSION=0.44.2
-ARG COMFYUI_REVISION=e6515b16ed360b01bd6548bffaca193f88f181fb
+ARG COMFYUI_VERSION=0.47.0
+ARG COMFYUI_REVISION=4ff9e8438fef74e5953a852e9ce22b738f0c837a
 # END GENERATED
 
 # BEGIN GENERATED: tools/versions.py labels
@@ -69,16 +69,16 @@ LABEL org.opencontainers.image.title="comfyui-rocm" \
       org.opencontainers.image.version="${IMAGE_VERSION}" \
       org.opencontainers.image.revision="${IMAGE_REVISION}" \
       org.opencontainers.image.created="${IMAGE_CREATED}" \
-      org.opencontainers.image.base.name="hardandheavy/llama-rocm:3.0.2" \
-      org.opencontainers.image.base.digest="sha256:f5a7d22b7e360e19c7ab43cd91c7c51bc5df15ace4f4897d0d3ed5dce2c4790e" \
-      ru.hardandheavy.comfyui.version="0.44.2" \
-      ru.hardandheavy.comfyui.revision="e6515b16ed360b01bd6548bffaca193f88f181fb" \
-      ru.hardandheavy.comfyui-manager.version="4.2.2" \
+      org.opencontainers.image.base.name="hardandheavy/llama-rocm:3.1.0" \
+      org.opencontainers.image.base.digest="sha256:e0fc5215c66f3cfd916c3226da4ac4728004a0a9b5b1f23f59a92106da8172d0" \
+      ru.hardandheavy.comfyui.version="0.47.0" \
+      ru.hardandheavy.comfyui.revision="4ff9e8438fef74e5953a852e9ce22b738f0c837a" \
+      ru.hardandheavy.comfyui-manager.version="4.5" \
       ru.hardandheavy.state-directory="/data"
 # END GENERATED
 
 # BEGIN GENERATED: tools/versions.py apt
-ARG APT_SNAPSHOT=20261106T000000Z
+ARG APT_SNAPSHOT=20261130T000000Z
 RUN set -eux; \
     printf '%s\n' \
         'Types: deb' \
@@ -126,7 +126,7 @@ ENV DEBIAN_FRONTEND=noninteractive \
 # own release process, which makes it a cheap integrity check on the checkout.
 RUN set -eux; \
     git init "${COMFYUI_HOME}"; \
-    git -C "${COMFYUI_HOME}" remote add origin https://github.com/comfyanonymous/ComfyUI.git; \
+    git -C "${COMFYUI_HOME}" remote add origin https://github.com/Comfy-Org/ComfyUI.git; \
     git -C "${COMFYUI_HOME}" fetch --depth 1 origin "${COMFYUI_REVISION}"; \
     git -C "${COMFYUI_HOME}" checkout --detach FETCH_HEAD; \
     test "$(git -C "${COMFYUI_HOME}" rev-parse HEAD)" = "${COMFYUI_REVISION}"; \
@@ -163,7 +163,6 @@ WORKDIR ${COMFYUI_HOME}
 # constraint file drifted from the base the image is actually built on.
 RUN python - <<'PY'
 import pathlib
-import re
 import importlib.metadata as md
 
 import torch
@@ -198,10 +197,8 @@ for line in constraints:
         installed = md.version(name)
     except md.PackageNotFoundError:
         installed = "missing"
-    # Local builds carry a +suffix the constraint records verbatim; compare the
-    # public version too so a base rebuild that only changes the suffix is
-    # reported rather than silently accepted.
-    if installed != version and re.split(r"\+(?!.*\+)", installed)[0] != re.split(r"\+(?!.*\+)", version)[0]:
+    # The local version suffix identifies the actual ROCm wheel.
+    if installed != version:
         mismatch.append(f"{name}: constraint {version}, installed {installed}")
 if mismatch:
     raise SystemExit(

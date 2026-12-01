@@ -17,7 +17,7 @@ docker/constraints.txt
 
 Both files are produced from the registry image, never typed by hand. The
 Dockerfile fails the build if the installed base disagrees with the protected
-set, and `make check` fails if either file is stale against the pinned digest.
+set. Run this script with `--check` to compare both files with the pinned image.
 
 Usage:
     python3 tools/base_constraints.py           # regenerate both files
